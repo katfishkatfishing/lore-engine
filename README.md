@@ -46,12 +46,13 @@ so far has:
 - /ping = no explanation needed
 - /receipts = uno reverse someone
 - /tldr = sum up latest messages (broken for now)
-- /trivia - guess who said it
+- /trivia = guess who said it
 - /type = test your typing speed
 - Saving quotes as special
   - (reply message with) !save
   - (hover over message and press ... > App > Save quote)
   - use 🔖(bookmark emoji) reaction
+- /sum = /assess but in 3 words
 
 ## How to get this bot for yourself?
 for now you have to self host it, probably won't publish this
