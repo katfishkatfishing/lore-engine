@@ -74,14 +74,14 @@ def processMessages(filePath: Path, startChunkIndex: int) -> list[dict]:
 
         sanitisedContent = cleanText(content)
         if not sanitisedContent:
-            continue  # skip messages that are empty after cleaning
+            continue  # skip empty msg after cleaning
 
         try:
             msgTimestamp = parseIsoTime(msg["timestamp"])
         except Exception:
-            continue  # skip messages with invalid timestamps
+            continue  # skip msg with invalid time
 
-        #check if we need to start a new chunk
+        #check if need to start a new chunk
         timeGap = (msgTimestamp - lastTimestamp).total_seconds() if lastTimestamp else 0
         shouldSplit = (
             timeGap > TIME_GAP_THRESHOLD or len(currentChunk) >= MAX_MESSAGES_PER_CHUNK
@@ -155,10 +155,10 @@ def processAllFiles():
         newChunks = processMessages(file_path, len(allChunks))
         allChunks.extend(newChunks)
 
-    # sort all chunks by start_time before saving
+    # sort all chunks by start_time before save
     allChunks.sort(key=lambda c: c["start_time"])
 
-    # re-index chunks after sorting
+    # re-index chunks after sort
     for idx, chunk in enumerate(allChunks, start=1):
         chunk["id"] = f"chunk_{idx:05d}"
 

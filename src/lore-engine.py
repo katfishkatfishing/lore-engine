@@ -1,32 +1,33 @@
 import sys
 import os
+sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+
+# clean up Hugging Face warning spam in terminal
+os.environ["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"
+os.environ["TOKENIZERS_PARALLELISM"] = "false"
+
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 from dotenv import load_dotenv
-import chromadb
-from chromadb.utils import embedding_functions
 import sqlite3
 import re
 from datetime import datetime, timedelta
-from ai import ask
+from ai import ask, SYSTEM_PROMPT
 from features import get_trivia
-from src.wordle import game_state
+from wordle import game_state
 import traceback
 import time
 import difflib
 import random
 import asyncio
 from google.genai import types
-from src.database import genai_client
-from src.assessment import generate_stats, generate_impersonation, generate_receipts
-from src.ai import SYSTEM_PROMPT
+from database import genai_client, get_collection, _refresh_name_caches, generate_with_fallback
+from assessment import generate_stats, generate_impersonation, generate_receipts, generate_three_word_summary
+from preferences import get_member_preferences, get_all_cached_preferences_block
 
-# clean up Hugging Face warning spam in terminal
-os.environ["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"
-os.environ["TOKENIZERS_PARALLELISM"] = "false"
-
+BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 
 # load discord bot token & channel id from env
 load_dotenv()
@@ -36,18 +37,12 @@ channel_id_str = os.getenv('LEADERBOARD_CHANNEL_ID')
 LEADERBOARD_CHANNEL_ID = int(channel_id_str) if channel_id_str else 0
 
 
-
-# initialise chromadb
-chroma_client = chromadb.PersistentClient(path="./library_db")
-default_ef = embedding_functions.SentenceTransformerEmbeddingFunction(model_name="all-MiniLM-L6-v2")
-collection = chroma_client.get_or_create_collection(
-    name="server_quotes",
-    embedding_function=default_ef
-)
+# initialise chromadb (shared singleton client)
+collection = get_collection()
 
 
 # initialise sqlite for vote
-conn = sqlite3.connect("vote.db")
+conn = sqlite3.connect(os.path.join(BASE_DIR, "vote.db"))
 cursor = conn.cursor()
 
 cursor.execute('''CREATE TABLE IF NOT EXISTS quote_stats (
@@ -95,6 +90,8 @@ async def on_ready():
 
     if not leaderboard_loop.is_running():
         leaderboard_loop.start()
+
+    asyncio.create_task(asyncio.to_thread(_refresh_name_caches, collection))
 
 # helper function for leaderboard
 def get_leaderboard_text(time_pattern, limit, title):
@@ -189,13 +186,15 @@ async def on_message(message):
         return
 
     try:
-        collection.add(
+        channel_name = getattr(message.channel, "name", "DM")
+        await asyncio.to_thread(
+            collection.upsert,
             documents=[message.content],
             metadatas=[{
                 "messager_id": str(message.author.id),
                 "messager_name": message.author.display_name,
                 "recorded_by": "System Auto-Log",
-                "channel": message.channel.name,
+                "channel": channel_name,
                 "is_special": "False"
             }],
             ids=[str(message.id)]
@@ -235,13 +234,15 @@ async def on_raw_reaction_add(payload):
 
         quote_id = str(message.id)
         try:
-            collection.upsert(
+            channel_name = getattr(channel, "name", "DM")
+            await asyncio.to_thread(
+                collection.upsert,
                 documents=[message.content],
                 metadatas=[{
                     "messager_id": str(message.author.id),
                     "messager_name": message.author.display_name,
                     "recorded_by": reacter.display_name,
-                    "channel": channel.name,
+                    "channel": channel_name,
                     "is_special": "True"
                 }],
                 ids=[quote_id]
@@ -403,7 +404,7 @@ async def lookup(
 
     # search database
     try:
-        results = collection.query(**query_kwargs)
+        results = await asyncio.to_thread(lambda: collection.query(**query_kwargs))
 
         if results['documents'] and results['documents'][0]:
             best_quote = results["documents"][0][0]
@@ -453,13 +454,15 @@ async def save_quote_context(interaction: discord.Interaction, message: discord.
     quote_id= str(message.id)
 
     try: 
-        collection.upsert(
+        channel_name = getattr(interaction.channel, "name", "DM") if interaction.channel else "DM"
+        await asyncio.to_thread(
+            collection.upsert,
             documents=[message.content],
             metadatas=[{
                 "messager_id": str(message.author.id),
                 "messager_name": message.author.display_name,
                 "recorded_by": interaction.user.display_name,
-                "channel": interaction.channel.name if interaction.channel else "DM",
+                "channel": channel_name,
                 "is_special": "True"
             }],
             ids= [quote_id]
@@ -488,13 +491,15 @@ async def save_prefix(ctx):
     
         quote_id= str(message.id)
     
-        collection.upsert(
+        channel_name = getattr(ctx.channel, "name", "DM")
+        await asyncio.to_thread(
+            collection.upsert,
             documents=[message.content],
             metadatas=[{
                 "messager_id": str(message.author.id),
                 "messager_name": message.author.display_name,
                 "recorded_by": ctx.author.display_name,
-                "channel": ctx.channel.name,
+                "channel": channel_name,
                 "is_special": "True"
             }],
             ids=[quote_id]
@@ -540,7 +545,7 @@ async def ask_lore(interaction: discord.Interaction, question: str):
         # call gemini RAG function from ai.py
         result = await asyncio.wait_for(
             ask(question),
-            timeout = 15.0
+            timeout = 25.0
             )
 
         response = f"**Q: {question}**\n\n{result['answer']}"
@@ -565,8 +570,10 @@ async def trivia(interaction: discord.Interaction):
             return
             
         options_text = "\n".join([f"• {opt}" for opt in game['options']])
-        
-        response = f"🧠 **Who said this?**\n*{game['hint']['date']} in {game['hint']['channel']}*\n\n"
+
+        hint = game.get("hint")
+        header = f"*{hint['date']} in {hint['channel']}*" if hint else f"*{game.get('category','General')} ({game.get('difficulty', 'medium')})*"
+        response = f"🧠 **Who said this?**\n{header}\n\n"
         clean_quote = game['question'].replace('Who said: ', '').strip('"')
 
         response += f"**\"{clean_quote}\"**\n\n"
@@ -586,7 +593,7 @@ async def assess(interaction: discord.Interaction, target: discord.Member = None
     target = target or interaction.user
     await interaction.response.defer()
 
-    base_names = [target.display_name, target.name, target.global_name]
+    base_names = [target.display_name, target.name, target.global_name, target.nick]
     aliases = set()
 
     for name in base_names:
@@ -599,7 +606,7 @@ async def assess(interaction: discord.Interaction, target: discord.Member = None
 
     try:
         # call evaluation from assessment.py
-        report = await generate_stats(alias_list, target.display_name)
+        report = await generate_stats(alias_list, target.display_name, user_id=str(target.id))
 
         if "error" in report:
             await interaction.followup.send(f"❌ I don't have enough data on {target.mention} to judge them.")
@@ -769,13 +776,12 @@ async def impersonate_cmd(interaction: discord.Interaction, target: discord.Memb
 async def tldr_cmd(interaction: discord.Interaction, limit: int = 50):
 
     await interaction.response.defer()
-    await interaction.channel.typing()
 
     # scrape recent msg
     messages = []
 
     async for msg in interaction.channel.history(limit=limit):
-        if msg.content.strip and not msg.author.bot:
+        if msg.content.strip() and not msg.author.bot:
             messages.append(f"{msg.author.display_name}: {msg.content}")
 
     if len(messages) < 5:
@@ -785,32 +791,28 @@ async def tldr_cmd(interaction: discord.Interaction, limit: int = 50):
     chat_log = "\n".join(messages)
 
     prompt = (
-        f"Read this revent chat log from a Discord channel:\n\n{chat_log}\n\n"
+        f"Read this revent chat log from a Discord channel:\n\n{chat_log}\n{get_all_cached_preferences_block()}\n\n"
         f"Write a sarcastic 2-5 sentence that summarize whatever was said."
         f"Mock their trivial arguments or erratic behaviour too if any."
         f"Output ONLY the summary text."
     )
 
     try:
-        response = await asyncio.wait_for(
-            genai_client.aio.models.generate_content(
-                model="gemini-3.5-flash-lite",
-                contents = prompt,
-                config=types.GenerateContentConfig(
-                    system_instruction=SYSTEM_PROMPT,
-                    temperature=0.6,
-                    max_output_tokens=250
-                    )
+        summary = await generate_with_fallback(
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                system_instruction=SYSTEM_PROMPT,
+                temperature=0.6,
+                max_output_tokens=250
             ),
-            timeout=5.0
+            timeout=12.0
         )
-        summary = response.text.strip()
+        await interaction.followup.send(f"📜 **TL;DR ({limit} messages):**\n\n> {summary}")
 
     except asyncio.TimeoutError:
-        await interaction.followup.send(F"❌ Ai error: {str(e)}")
-        return
+        await interaction.followup.send("❌ Gemini timed out while summarizing.")
     except Exception as e:
-        await interaction.followup.send(f"📜 **TL;DR ({limit} messages):**\n\n> {summary}")
+        await interaction.followup.send(f"❌ Ai error: {str(e)}")
 
 # 17./receipt
 @bot.tree.command(name="receipts", description = "UNO REVERSE!!!")
@@ -823,7 +825,7 @@ async def receipts_cmd(interaction: discord.Interaction, target: discord.Member,
     if target.nick:
         alias_list.append(target.nick)
 
-    response_text = await generate_receipts(alias_list, target.display_name, claim)
+    response_text = await generate_receipts(alias_list, target.display_name, claim, str(target.id))
 
     await interaction.followup.send(
         f"**The Claim:** *\"{claim}\"*\n"
@@ -831,7 +833,50 @@ async def receipts_cmd(interaction: discord.Interaction, target: discord.Member,
         f"{response_text}"
     )
 
-    
+
+# 18./likes
+@bot.tree.command(name="likes", description="See what you like.")
+async def view_inferred_likes(interaction: discord.Interaction, target: discord.Member = None, refresh: bool = False):
+    target = target or interaction.user
+    await interaction.response.defer()
+    aliases = list({n for n in [target.display_name, target.name, target.global_name, target.nick] if n})
+    prefs = await get_member_preferences(str(target.id), aliases, target.display_name, force_refresh=refresh)
+
+    if not prefs["likes"] and not prefs["dislikes"]:
+        await interaction.followup.send(F"❌ Not enough messages from {target.display_name} to figure out what thye likes.")
+        return
+
+    likes_str = ", ".join(prefs["likes"]) or "*None detected*"
+    dislikes_str = ", ".join(prefs["dislikes"]) or "*None detected*"
+    await interaction.followup.send(
+        f"🧠 **{target.display_name}'s Auto-Detected Profile**\n"
+        f"❤️ **Likes:** {likes_str}\n"
+        f"💀 **Dislikes:** {dislikes_str}"
+    )
+
+
+# 19./sum
+@bot.tree.command(name="sum", description="Assess for dummies")
+async def sum_member(interaction: discord.Interaction, target: discord.Member = None):
+    target = target or interaction.user
+    await interaction.response.defer()
+
+    base_names = [target.display_name, target.name, target.global_name, target.nick]
+    aliases = set()
+    for name in base_names:
+        if name:
+            aliases.add(name)
+            aliases.add(name.lower())
+            aliases.add(name.capitalize())
+
+    aliases_list = list(aliases)
+
+    try:
+        summary = await generate_three_word_summary(aliases_list, target.display_name, user_id=str(target.id))
+        await interaction.followup.send(f"🧾 **{target.display_name}** in 3 words:\n> **{summary}**")
+    except Exception as e:
+        traceback.print_exc()
+        await interaction.followup.send(f"❌ `/sum` broke, ig the artificial intelligence no more brain cells: `{e}`")
 
 # start the bot
 bot.run(TOKEN)
