@@ -398,17 +398,17 @@ async def generate_comparison(
         get_member_preferences(user_id2, aliases2, name2),
     )
 
-    prefs_block1 = format_preferences_block(prefs1, name1),
-    prefs_block2 = format_preferences_block(prefs2, name2),
+    prefs_block1 = format_preferences_block(prefs1, name1)
+    prefs_block2 = format_preferences_block(prefs2, name2)
 
-    likes1 = {x.lower(): x for x in prefs1.get("likes", {})}
+    likes1 = {x.lower(): x for x in prefs1.get("likes", [])}
     likes2 = {x.lower(): x for x in prefs2.get("likes", [])}
     shared_likes = [likes1[k] for k in likes1.keys() & likes2.keys()]
 
     samples1 = "\n".join(stats1.get("sample_logs", [])[:12])
     samples2 = "\n".join(stats2.get("sample_logs", [])[:12])
 
-    prompt:(
+    prompt =(
         f"Compare two Discord server members: '{name1}' vs '{name2}'.\n\n"
         f"[{name1} METRICS]\n"
         f"- Lines: {stats1['total_lines_indexed']} | Avg Length: {stats1['avg_line_length']} chars | ALL CAPS: {stats1['caps_pct']}\n"
@@ -416,14 +416,8 @@ async def generate_comparison(
         f"{prefs_block1}"
         f"Sample Messages:\n{samples1}\n\n"
         f"[{name2} METRICS]\n"
-        f"- Lines: {stats2[', '.join(stats2['top_words'])]}\n"
+        f"- Lines: {stats2['total_lines_indexed']} | Avg Legth: {stats2['avg_line_length']} chars | All CAPS: {stats2['caps_pct']}\n"
         f"- Top Words: {', '.join(stats2['top_words'])}\n"
-        f"{prefs_block2}"
-        f"Sample Messages:\n{samples2}\n\n"
-        f"Output strictly in this format:\n"
-        f"SCORE: <number 0-100>%\n"
-        f"DYNAMIC: <3-5 word label for their duo, e.g. 'Two Shared Braincells'>\n"
-        f"VERDICT: <2-3 dry, sarcastic sentences comparing their typing habits, rage rates, and overlapping or clashing interests.>"
         f"{prefs_block2}"
         f"Sample Messages:\n{samples2}\n\n"
         f"Output strictly in this format:\n"
@@ -438,9 +432,9 @@ async def generate_comparison(
             config=types.GenerateContentConfig(
                 system_instruction=SYSTEM_PROMPT,
                 temperature=0.6,
-                max_output_token=300,
+                max_output_tokens=300,
             ),
-            timeout=12.0
+            timeout=12.0,
         )
     except Exception as e:
         print(f"[debug] /compare error {e}")
