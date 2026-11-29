@@ -30,6 +30,7 @@ so far has:
 ## Commands
 - /ask = ask anything about the server/members
 - /assess = assess members
+- /compare = compare two members
 - /impersonate = impersonate a members to reply to the topic given
 - /leaderboard = vote leaderboard for the best quote of the month and year
 - /lookup [Search query] [is special] [by user] = lookup a specific quote
