@@ -24,7 +24,7 @@ import random
 import asyncio
 from google.genai import types
 from database import genai_client, get_collection, _refresh_name_caches, generate_with_fallback
-from assessment import generate_stats, generate_impersonation, generate_receipts, generate_three_word_summary
+from assessment import generate_stats, generate_impersonation, generate_receipts, generate_three_word_summary, generate_comparison
 from preferences import get_member_preferences, get_all_cached_preferences_block
 
 BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
@@ -77,6 +77,17 @@ intents = discord.Intents.default()
 intents.message_content = True
 intents.reactions = True 
 bot = commands.Bot(command_prefix="!", intents=intents)
+
+#scrape name
+def _build_aliases(member: discord.Member) -> list[str]:
+    base_names = [member.display_name, member.name, member.global_name, member.nick]
+    aliases = set()
+    for name in base_names:
+        if name:
+            aliases.add(name)
+            aliases.add(name.lower())
+            aliases.add(name.capitalize())
+    return list(aliases)
 
 @bot.event
 async def on_ready():
@@ -877,6 +888,55 @@ async def sum_member(interaction: discord.Interaction, target: discord.Member = 
     except Exception as e:
         traceback.print_exc()
         await interaction.followup.send(f"❌ `/sum` broke, ig the artificial intelligence no more brain cells: `{e}`")
+
+
+# 19./compare
+@bot.tree.command(name="compare", description="Who is what?")
+@app_commands.describe(
+    user1 = "First member to be compared with",
+    user2 = "Second member (leave empty for yourself)"
+)
+async def compare_members(
+    interaction: discord.Interaction,
+    user1: discord.Member,
+    user2: discord.Member = None
+):
+    user2 = user2 or interaction.user
+
+    if user1.id == user2.id:
+        await interaction.response.send_message(
+            f"Comparing {user1.mention} to themselves, truly self-cest of you."
+        )
+        return
+
+    await interaction.response.defer()
+
+    try:
+        result = await generate_comparison(
+            _build_aliases(user1), user1.display_name, str(user1.id),
+            _build_aliases(user2), user2.display_name, str(user2.id)
+        )
+
+        if "error" in result:
+            await interaction.followup.send(f"❌{result['error']}")
+            return
+
+        s1, s2 = result["stats1"], result["stats2"]
+        shared = ", ".join(result["shared_likes"]) if result["shared_likes"] else "*Nothing in common*"
+
+        response =(
+            f"⚔️ **Head-to-Head: {result['name1']} vs {result['name2']}**\n\n"
+            f"📊 **Lines indexed:** {s1['total_lines_indexed']} vs {s2['total_lines_indexed']}\n"
+            f"📏 **Avg Length:** {s1['avg_line_length']} vs {s2['avg_line_length']} chars\n"
+            f"🤬 **RAGE Rate:** {s1['caps_pct']} vs {s2['caps_pct']}\n"
+            f"❤️ **Shared Likes:** {shared}\n\n"
+            f"{result['analysis']}"
+        )
+
+        await interaction.followup.send(response)
+    except Exception as e:
+        traceback.print_exc()
+        await interaction.followup.send(f"❌ `/compare` , try comapring yourself. `{e}`")
 
 # start the bot
 bot.run(TOKEN)

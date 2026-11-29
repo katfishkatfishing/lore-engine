@@ -376,3 +376,81 @@ async def generate_three_word_summary(aliases: list, primary_name: str, user_id:
     except Exception as e:
         print(f"[debug] /sum ai error {e}")
         return "❌ Try using Neon lmao perhaps."
+
+
+async def generate_comparison(
+    aliases1: list, name1: str, user_id1: str,
+    aliases2: list, name2: str, user_id2: str,
+) -> dict:
+
+    stats1, stats2 = await asyncio.gather(
+        asyncio.to_thread(compute_stats, aliases1, user_id1),
+        asyncio.to_thread(compute_stats, aliases2, user_id2),
+    )
+
+    if not stats1:
+        return {"error": f"Probably doesnt exist cause not enuf history from **{name1}**."}
+    if not stats2:
+        return {"error": f"Probably doesnt exist cause not enug history from **{name2}**."}
+
+    prefs1, prefs2 = await asyncio.gather(
+        get_member_preferences(user_id1, aliases1, name1),
+        get_member_preferences(user_id2, aliases2, name2),
+    )
+
+    prefs_block1 = format_preferences_block(prefs1, name1),
+    prefs_block2 = format_preferences_block(prefs2, name2),
+
+    likes1 = {x.lower(): x for x in prefs1.get("likes", {})}
+    likes2 = {x.lower(): x for x in prefs2.get("likes", [])}
+    shared_likes = [likes1[k] for k in likes1.keys() & likes2.keys()]
+
+    samples1 = "\n".join(stats1.get("sample_logs", [])[:12])
+    samples2 = "\n".join(stats2.get("sample_logs", [])[:12])
+
+    prompt:(
+        f"Compare two Discord server members: '{name1}' vs '{name2}'.\n\n"
+        f"[{name1} METRICS]\n"
+        f"- Lines: {stats1['total_lines_indexed']} | Avg Length: {stats1['avg_line_length']} chars | ALL CAPS: {stats1['caps_pct']}\n"
+        f"- Top Words: {', '.join(stats1['top_words'])}\n"
+        f"{prefs_block1}"
+        f"Sample Messages:\n{samples1}\n\n"
+        f"[{name2} METRICS]\n"
+        f"- Lines: {stats2[', '.join(stats2['top_words'])]}\n"
+        f"- Top Words: {', '.join(stats2['top_words'])}\n"
+        f"{prefs_block2}"
+        f"Sample Messages:\n{samples2}\n\n"
+        f"Output strictly in this format:\n"
+        f"SCORE: <number 0-100>%\n"
+        f"DYNAMIC: <3-5 word label for their duo, e.g. 'Two Shared Braincells'>\n"
+        f"VERDICT: <2-3 dry, sarcastic sentences comparing their typing habits, rage rates, and overlapping or clashing interests.>"
+        f"{prefs_block2}"
+        f"Sample Messages:\n{samples2}\n\n"
+        f"Output strictly in this format:\n"
+        f"SCORE: <number 0-100>%\n"
+        f"DYNAMIC: <3-5 word label for their duo, e.g. 'Two Shared Braincells'>\n"
+        f"VERDICT: <2-3 dry, sarcastic sentences comparing their typing habits, rage rates, and overlapping or clashing interests.>"
+    )
+
+    try:
+        analysis = await generate_with_fallback(
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                system_instruction=SYSTEM_PROMPT,
+                temperature=0.6,
+                max_output_token=300,
+            ),
+            timeout=12.0
+        )
+    except Exception as e:
+        print(f"[debug] /compare error {e}")
+        analysis = "Uh try paying better wifi perhaps?"
+
+    return{
+        "name1": name1,
+        "name2": name2,
+        "stats1": stats1,
+        "stats2": stats2,
+        "shared_likes": shared_likes,
+        "analysis": analysis
+    }
