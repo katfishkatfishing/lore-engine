@@ -4,14 +4,7 @@
 
 a discord bot ai assistant built specifically for your friend group that acts like a sassy server historian and gameshow host
 
-a wip website for this bot [here](https://lore.katfishing.dev/).
-
-## To Reviewer
-
-> ⚠️**TO REVIEWER**
->
-> pls read the description for our latest third-space ship to test the bot.
-
+Main sauce is the bot in discord server but there's a wip website for this bot [here](https://lore.katfishing.dev/).
 
 ## Features
 so far has:
