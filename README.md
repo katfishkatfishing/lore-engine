@@ -4,7 +4,7 @@
 
 a discord bot ai assistant built specifically for your friend group that acts like a sassy server historian and gameshow host
 
-a wip website for this bot [here](https://katfishing.dev).
+a wip website for this bot [here](https://lore.katfishing.dev/).
 
 ## To Reviewer
 
