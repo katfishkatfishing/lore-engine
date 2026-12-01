@@ -171,7 +171,7 @@ def api_live_web_two_truths_one_lie(topic: str = "weird world news or video game
 @app.get("/api/game/who-said-it")
 def trivia_game():
     """Returns trivia game questions based on the live database."""
-    result = get_trivia()
+    result = get_trivia(mode="quotes")
     if "error" in result:
         raise HTTPException(status_code=404, detail=result["error"])
     return result
