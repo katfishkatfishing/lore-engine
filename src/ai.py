@@ -1,7 +1,8 @@
 from google.genai import types
-from database import genai_client, search
+from database import genai_client, search, generate_with_fallback
 from collections import deque
 import asyncio
+from preferences import get_all_cached_preferences_block
 
 SYSTEM_PROMPT = """
 You are the sarcastic, deadpan server historian for this private friend group.
@@ -38,25 +39,27 @@ async def ask(question: str, mode: str ="auto", top_k = 20) -> dict:
         f"User: {item['question']}\nAi: {item['answer']}" for item in CHAT_HISTORY
     ]) if CHAT_HISTORY else "None yet."
 
+    prefs_context = get_all_cached_preferences_block()
+
     prompt = (
         f"[RETRIEVED CHAT LOGS]\n\n{contextStr}\n\n"
-        f"[RECENT CONVERSATION WITH YOU]\n"
+        f"{prefs_context}"
+        f"[RECENT CONVERSATION WITH YOU]\n{recent_context}\n\n"
         f"User's current question: {question}\n"
         f"{mode_instruction}"
     )
 
 
     try:
-        response = await genai_client.aio.models.generate_content(
-            model="gemini-3.5-flash-lite",
+        answer = await generate_with_fallback(
             contents=prompt,
             config=types.GenerateContentConfig(
                 system_instruction=SYSTEM_PROMPT,
                 temperature=0.45, 
                 max_output_tokens=1500
-            )
+            ),
+            timeout=12.0
         )
-        answer = response.text
 
         CHAT_HISTORY.append({"question": question, "answer": answer})
 

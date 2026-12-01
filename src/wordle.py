@@ -1,6 +1,6 @@
 import json
 import discord
-from src.database import genai_client
+from database import genai_client
 
 class Wordle:
     def __init__(self):

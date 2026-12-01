@@ -4,14 +4,7 @@
 
 a discord bot ai assistant built specifically for your friend group that acts like a sassy server historian and gameshow host
 
-a wip website for this bot [here](https://katfishing.dev).
-
-## To Reviewer
-
-> ⚠️**TO REVIEWER**
->
-> pls read the description for our latest third-space ship to test the bot.
-
+Main sauce is the bot in discord server but there's a wip website for this bot [here](https://lore.katfishing.dev/).
 
 ## Features
 so far has:
@@ -30,6 +23,7 @@ so far has:
 ## Commands
 - /ask = ask anything about the server/members
 - /assess = assess members
+- /compare = compare two members
 - /impersonate = impersonate a members to reply to the topic given
 - /leaderboard = vote leaderboard for the best quote of the month and year
 - /lookup [Search query] [is special] [by user] = lookup a specific quote
@@ -46,12 +40,13 @@ so far has:
 - /ping = no explanation needed
 - /receipts = uno reverse someone
 - /tldr = sum up latest messages (broken for now)
-- /trivia - guess who said it
+- /trivia = guess who said it
 - /type = test your typing speed
 - Saving quotes as special
   - (reply message with) !save
   - (hover over message and press ... > App > Save quote)
   - use 🔖(bookmark emoji) reaction
+- /sum = /assess but in 3 words
 
 ## How to get this bot for yourself?
 for now you have to self host it, probably won't publish this

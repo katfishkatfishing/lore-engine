@@ -12,8 +12,8 @@ from database import get_collection
 from database import genai_client, search, load_chunks
 from ai import SYSTEM_PROMPT
 
-CHUNKS_FILE = Path(__file__).parent/"data"/"cleaned"/"organisedGoesHere.json"
-CACHE_FILE = Path("data/cleaned/cache.json")
+CHUNKS_FILE = Path(__file__).resolve().parent.parent / "data" / "cleaned" / "organisedGoesHere.json"
+CACHE_FILE = Path(__file__).resolve().parent.parent / "data" / "cleaned" / "cache.json"
 
 TRIVIA_IGNORED = {"lol", "lmao", "ok", "okay", "yes", "yea", "yeah", "no", "nah", "nope", "wait"}
 
@@ -27,7 +27,12 @@ def get_trivia(mode: str = "mix") -> dict:
         return get_online_trivia(category="any")
     
     collection = get_collection()
-    results = collection.get(limit=15000, include=["documents", "metadatas"])
+    total = collection.count()
+    if total == 0:
+        return {"error": "No quotes found in the archive yet."}
+    sample_size = min(200, total)
+    offset = random.randint(0, max(0, total - sample_size))
+    results = collection.get(limit=sample_size, offset=offset, include=["documents", "metadatas"])
 
     if not results or not results.get("documents"):
         return {"error": "No quotes found in the archive yet."}
@@ -50,7 +55,7 @@ def get_trivia(mode: str = "mix") -> dict:
             except:
                 meta = {}
 
-        author = meta.get("messager_name", "Unknown User")
+        author = meta.get("messager_name") or meta.get("authors") or "Unknown User"
         channel = meta.get("channel", "general")
 
         all_authors.add(author)
@@ -345,7 +350,7 @@ def get_patch_notes(days_window: int = 30) -> dict:
             model="gemini-3.5-flash-lite",
             contents=prompt,
             config=types.GenerateContentConfig(
-                system_instructions=SYSTEM_PROMPT,
+                system_instruction=SYSTEM_PROMPT,
                 temperature=0.5,
                 max_output_tokens=800
             )
@@ -581,7 +586,7 @@ def get_live_web_two_truths_one_lie(topic: str = "weird world news or video game
     real_pool = fetch_web_facts(topic)
 
     if len(real_pool) < 2:
-        return{"error:" "Not enuf facts pulled"}
+        return{"error": "Not enuf facts pulled"}
 
     real_two = random.sample(real_pool, 2)
         
