@@ -1,5 +1,6 @@
 import sys
 import os
+import time
 sys.path.append(os.path.abspath(os.path.dirname(__file__)))
 
 from fastapi import FastAPI, HTTPException, Query
@@ -44,7 +45,7 @@ def get_quotes(limit: int = Query(20, ge=1, le=100)):
     if total_count == 0:
         return []
 
-    batch_size = min(limit, total_count)
+    batch_size = min(200, total_count)
     offset = random.randint(0, max(0, total_count - batch_size))
 
     results = collection.get(limit=batch_size, offset=offset, include=["documents", "metadatas"])
@@ -55,26 +56,29 @@ def get_quotes(limit: int = Query(20, ge=1, le=100)):
     docs = results["documents"]
     metas = results["metadatas"]
     ids = results["ids"]
-    
-    combined = [{"id": ids[i], "text": docs[i], "metadata": metas[i]} for i in range(len(docs))]
-    authors = []
-    author = metas.get("messager_name") or metas.get("authors", "")
-    for author in author.split(","):
-        author = author.strip()
-        if author:
-            authors.append(author)
-
-    channel = metas.get("channel", "general")
-    timestamp = metas.get("start_time", "")
 
     # Combine all the information into a single dictionary for each quote
-    combined = [{
-        "id": ids[i],
-        "text": docs[i],
-        "authors": authors,
-        "channel": channel,
-        "timestamp": timestamp
-    } for i in range(len(docs))]
+    combined = []
+
+    for i in range(len(docs)):
+        meta = metas[i] or {}
+        authors = []
+        author = meta.get("messager_name") or meta.get("authors", "")
+        for author in author.split(","):
+            author = author.strip()
+            if author:
+                authors.append(author)
+    
+        channel = meta.get("channel", "general")
+        timestamp = meta.get("start_time", "")
+
+        combined.append({
+            "id": ids[i],
+            "text": docs[i],
+            "authors": authors,
+            "channel": channel,
+            "timestamp": timestamp
+        })
 
     random.shuffle(combined)
     
@@ -129,7 +133,7 @@ def get_stats():
         "total_chunks": total_chunks,
         "total_messages": total_messages,
         "top_authors": top_authors,
-        "current_time": os.subprocess.check_output("date").decode("utf-8").strip()
+        "current_time": time.time()
     }
     return cached_stats
 
