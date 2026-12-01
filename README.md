@@ -48,7 +48,7 @@ so far has:
   - use 🔖(bookmark emoji) reaction
 - /sum = /assess but in 3 words
 
-## How to get this bot for yourself?
+## How to get this bot for yourself? 
 for now you have to self host it, probably won't publish this
 1. clone the repo
 2. install chromadb and fastapi
@@ -59,3 +59,9 @@ for now you have to self host it, probably won't publish this
 7. also plug in ai api key, the code uses gemini sooo its forced unless u change it
 8. Run src/lore-engine.py and your done!
 
+**OR**
+
+1. install docker
+2. open a terminal at folder location
+3. run ``docker compose up --build -d``
+4. sit tight at let it do all the work!
