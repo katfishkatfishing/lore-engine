@@ -212,7 +212,7 @@ async function loadLiveLore() {
     if (!terminal || !terminalBox) return;
 
     try {
-        const response = await fetch('http://localhost:8000/api/quotes?limit=3&shuffle=true');
+        const response = await fetch('/api/quotes?limit=3&shuffle=true');
         if (!response.ok) throw new Error('API offline');
 
         const quotes = await response.json();
@@ -251,7 +251,7 @@ async function loadLiveLore() {
 // Memory Lane Gallery Cards
 async function loadMemoryLane() {
     try {
-        const response = await fetch('http://localhost:8000/api/quotes?limit=6&shuffle=true');
+        const response = await fetch('/api/quotes?limit=6&shuffle=true');
         if (!response.ok) throw new Error('API offline');
 
         const quotes = await response.json();
@@ -290,7 +290,7 @@ async function loadMemoryLane() {
 // Fetch Server Stats
 async function loadServerStats() {
     try {
-        const response = await fetch('http://localhost:8000/api/stats');
+        const response = await fetch('/api/stats');
         if (!response.ok) throw new Error('Failed to fetch server stats');
 
         const stats = await response.json();
@@ -324,7 +324,7 @@ async function loadTriviaQuiz() {
     container.innerHTML = `<p class="text-slate-400 font-mono text-center py-4">Generating question...</p>`;
 
     try {
-        const response = await fetch('http://localhost:8000/api/game/who-said-it');
+        const response = await fetch('/api/game/who-said-it');
         if (!response.ok) throw new Error('Could not fetch quiz');
 
         const quiz = await response.json();

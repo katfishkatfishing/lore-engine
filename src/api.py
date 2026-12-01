@@ -29,6 +29,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+cached_stats = None #dict for caching so people dont have to wait for stats to generate every time
+
 class AskRequest(BaseModel):
     question: str
     mode: Optional[str] = "auto" 
@@ -38,7 +40,14 @@ class AskRequest(BaseModel):
 def get_quotes(limit: int = Query(20, ge=1, le=100)):
     """Returns quotes directly from the live ChromaDB archive."""
     collection = get_collection()
-    results = collection.get(limit=15000, include=["documents", "metadatas"])
+    total_count = collection.count()
+    if total_count == 0:
+        return []
+
+    batch_size = min(limit, total_count)
+    offset = random.randint(0, max(0, total_count - batch_size))
+
+    results = collection.get(limit=batch_size, offset=offset, include=["documents", "metadatas"])
     
     if not results or not results.get("documents"):
         return []
@@ -48,6 +57,25 @@ def get_quotes(limit: int = Query(20, ge=1, le=100)):
     ids = results["ids"]
     
     combined = [{"id": ids[i], "text": docs[i], "metadata": metas[i]} for i in range(len(docs))]
+    authors = []
+    author = metas.get("messager_name") or metas.get("authors", "")
+    for author in author.split(","):
+        author = author.strip()
+        if author:
+            authors.append(author)
+
+    channel = metas.get("channel", "general")
+    timestamp = metas.get("start_time", "")
+
+    # Combine all the information into a single dictionary for each quote
+    combined = [{
+        "id": ids[i],
+        "text": docs[i],
+        "authors": authors,
+        "channel": channel,
+        "timestamp": timestamp
+    } for i in range(len(docs))]
+
     random.shuffle(combined)
     
     return combined[:limit]
@@ -66,12 +94,50 @@ def list_members():
     )))
     return {"members": members}
 
+@app.get("/api/stats")
+def get_stats():
+    """Returns server stats, quotes, members, and msg counts."""
+    collection = get_collection()
+    global cached_stats
+
+    if cached_stats is not None:
+        return cached_stats
+
+    total_chunks = collection.count()
+    total_messages = 0
+    authors = {}
+    offset = 0
+    batch_size = 5000 
+    while True:
+        results = collection.get(limit=batch_size, offset=offset, include=["metadatas"])
+        if not results or not results.get("metadatas"):
+            break
+        for meta in results["metadatas"]:
+            message_count = int(meta.get("message_count", 1))
+            total_messages += message_count
+            author = meta.get("messager_name", meta.get("author", ""))
+
+            for name in author.split(","):
+                name = name.strip()
+                if name:
+                    authors[name] = authors.get(name, 0) + 1
+        offset += batch_size
+
+    #sort authors by message count and take the top 10
+    top_authors = {k: v for k, v in sorted(authors.items(), key=lambda item: item[1], reverse=True)[:10]}
+    cached_stats = {
+        "total_chunks": total_chunks,
+        "total_messages": total_messages,
+        "top_authors": top_authors,
+        "current_time": os.subprocess.check_output("date").decode("utf-8").strip()
+    }
+    return cached_stats
+
 @app.get("/api/game/guess")
 def play_guess_game():
     """Returns a redacted convo where players guess who and what was said."""
     result = get_guess_game()
-    if "error" in result:
-        raise HTTPException(status_code=404, detail=result["error"])
+    if "error" in result:        raise HTTPException(status_code=404, detail=result["error"])
     return result
 
 @app.get("/api/game/two_truths_one_lie")
@@ -97,3 +163,11 @@ def api_online_trivia(category: str = "any", difficulty: str = "medium"):
 @app.get("/api/game/live-web-two-truths-one-lie")
 def api_live_web_two_truths_one_lie(topic: str = "weird world news or video game facts/news"):
     return get_live_web_two_truths_one_lie(topic=topic)
+
+@app.get("/api/game/who-said-it")
+def trivia_game():
+    """Returns trivia game questions based on the live database."""
+    result = get_trivia()
+    if "error" in result:
+        raise HTTPException(status_code=404, detail=result["error"])
+    return result
